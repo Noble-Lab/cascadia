@@ -20,7 +20,6 @@ jobs:
     env:
       # Stable cache key – bump the suffix if the architecture changes.
       CKPT_CACHE_KEY: cascadia-dummy-ckpt-arch-v1
-      CKPT_PATH: ~/.cache/cascadia/dummy.ckpt
 
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +29,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+
+      # Resolve the checkpoint path with the real home dir so Python never
+      # receives a literal ~ that Path.mkdir() would treat as a directory name.
+      - name: Set checkpoint path
+        run: echo "CKPT_PATH=$HOME/.cache/cascadia/dummy.ckpt" >> "$GITHUB_ENV"
 
       # Install PyTorch CPU-only first so pip does not pull in the multi-GB
       # CUDA wheel when it later resolves cascadia's torch dependency.
@@ -52,12 +56,12 @@ jobs:
         id: ckpt-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/cascadia
+          path: ${{ env.CKPT_PATH }}
           key: ${{ env.CKPT_CACHE_KEY }}-py${{ matrix.python-version }}
 
       - name: Generate dummy checkpoint (cache miss only)
         if: steps.ckpt-cache.outputs.cache-hit != 'true'
-        run: python tests/create_dummy_ckpt.py "${{ env.CKPT_PATH }}"
+        run: python tests/create_dummy_ckpt.py "$CKPT_PATH"
 
       # Run the full test suite.  The augmentation tests exercise the mzML
       # parsing and ASF generation path; the e2e test drives the complete

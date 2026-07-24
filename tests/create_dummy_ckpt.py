@@ -4,6 +4,12 @@ The checkpoint uses the *production* architecture (d_model=512, n_layers=9)
 so that ``cascadia sequence`` can load it without modification.  Weights are
 randomly initialised with a fixed seed so the file is reproducible.
 
+We write the Lightning checkpoint format directly with ``torch.save`` rather
+than going through ``Trainer.save_checkpoint``, which requires the trainer to
+have completed the internal fit-setup chain (unavailable without a training
+run).  ``LightningModule.load_from_checkpoint`` only requires ``state_dict``
+in the checkpoint dict when all hyperparameters are supplied as kwargs.
+
 Usage (called by the CI workflow):
     python tests/create_dummy_ckpt.py <output_path>
 """
@@ -15,7 +21,7 @@ import pytorch_lightning as pl
 
 
 def create_dummy_ckpt(output_path: str | Path) -> Path:
-    output_path = Path(output_path)
+    output_path = Path(output_path).expanduser()
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     torch.manual_seed(0)
@@ -38,16 +44,14 @@ def create_dummy_ckpt(output_path: str | Path) -> Path:
         max_charge=10,
     )
 
-    trainer = pl.Trainer(
-        max_epochs=1,
-        accelerator="cpu",
-        devices=1,
-        enable_progress_bar=False,
-        enable_model_summary=False,
-        logger=False,
-    )
-    trainer.strategy.connect(model)
-    trainer.save_checkpoint(str(output_path))
+    checkpoint = {
+        "epoch": 0,
+        "global_step": 0,
+        "pytorch-lightning_version": pl.__version__,
+        "state_dict": model.state_dict(),
+        "hyper_parameters": {},
+    }
+    torch.save(checkpoint, str(output_path))
 
     size_mb = output_path.stat().st_size / 1e6
     print(f"Saved dummy checkpoint to {output_path} ({size_mb:.1f} MB)")

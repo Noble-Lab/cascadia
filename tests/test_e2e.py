@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 TESTS_DIR = Path(__file__).parent
-CKPT_PATH = os.environ.get("CASCADIA_DUMMY_CKPT", "")
+CKPT_PATH = str(Path(os.environ["CASCADIA_DUMMY_CKPT"]).expanduser()) if os.environ.get("CASCADIA_DUMMY_CKPT") else ""
 
 
 @pytest.mark.skipif(not CKPT_PATH, reason="CASCADIA_DUMMY_CKPT not set")
