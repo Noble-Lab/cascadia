@@ -9,6 +9,7 @@ import sys
 import argparse
 from lightning.pytorch import loggers as pl_loggers
 from .depthcharge.utils import *
+from .utils import write_results
 from .model import AugmentedSpec2Pep
 from .augment import *
 from datetime import datetime
