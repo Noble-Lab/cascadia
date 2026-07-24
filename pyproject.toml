@@ -16,6 +16,7 @@ dependencies = [
     "setuptools<70.0.0",
     "lightning>=2.0,<3.0",
     "pyteomics>=4.6",
+    "psims",
     "torch>=2.2.0",
     "numpy<2.0",
     "numba>=0.48.0",
