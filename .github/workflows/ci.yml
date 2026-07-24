@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Install & smoke-test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11"]
+
+    env:
+      # Stable cache key – bump the suffix if the architecture changes.
+      CKPT_CACHE_KEY: cascadia-dummy-ckpt-arch-v1
+      CKPT_PATH: ~/.cache/cascadia/dummy.ckpt
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      # Install PyTorch CPU-only first so pip does not pull in the multi-GB
+      # CUDA wheel when it later resolves cascadia's torch dependency.
+      - name: Install PyTorch (CPU-only)
+        run: |
+          pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install cascadia and its dependencies
+        run: pip install ".[test]"
+
+      # Quick import smoke-test before running the full suite.
+      - name: Verify import
+        run: python -c "import cascadia; print('cascadia imported OK')"
+
+      # Restore a previously generated dummy checkpoint.  The key is stable
+      # (tied only to the model architecture version) so it is shared across
+      # branches and only regenerated when the architecture changes.
+      - name: Restore dummy checkpoint cache
+        id: ckpt-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cascadia
+          key: ${{ env.CKPT_CACHE_KEY }}-py${{ matrix.python-version }}
+
+      - name: Generate dummy checkpoint (cache miss only)
+        if: steps.ckpt-cache.outputs.cache-hit != 'true'
+        run: python tests/create_dummy_ckpt.py "${{ env.CKPT_PATH }}"
+
+      # Run the full test suite.  The augmentation tests exercise the mzML
+      # parsing and ASF generation path; the e2e test drives the complete
+      # ``cascadia sequence`` pipeline using the dummy checkpoint.
+      - name: Run tests
+        env:
+          CASCADIA_DUMMY_CKPT: ${{ env.CKPT_PATH }}
+        run: pytest tests/ -v --tb=short
