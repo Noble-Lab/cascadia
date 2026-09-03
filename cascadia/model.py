@@ -256,36 +256,66 @@ class AugmentedSpec2Pep(pl.LightningModule):
         return loss + frag_loss, pep_acc
 
     def predict_step(self, batch, *args):
-        torch.set_grad_enabled(True)
+        """Greedy autoregressive decoding of a batch of augmented spectra.
 
+        The spectrum encoder is run exactly once per unique spectrum in the
+        batch (augmented spectra are emitted once per candidate charge state
+        with identical peaks, and the charge only enters the decoder). The
+        decoder is then applied step by step, stopping as soon as every
+        sequence in the batch has produced a stop token.
+        """
         spectra, precursors, sequences, frag_labels, rts = batch
-        device = spectra.get_device()
-        if device < 0:
-            device = 'cpu'
+        device = spectra.device
+        n_spectra = spectra.shape[0]
+        max_length = sequences.shape[1] + 1
 
-        cur_sequences = torch.empty((len(sequences),0), dtype=torch.int32, device=device)
-        aa_conf = torch.empty((len(sequences),0), dtype=torch.int32, device=device)
-        for i in range(len(sequences[0]) + 1):
-            preds, _, _ = self._forward_step(spectra, precursors, cur_sequences)
-            next_aa_scores = torch.softmax(preds[:,-1,:], 1)
-            next_aas = torch.argmax(next_aa_scores, 1)
-            aa_conf = torch.cat([aa_conf, torch.reshape(next_aa_scores[range(len(next_aas)),next_aas], (-1, 1))], dim=1)
-            cur_sequences = torch.cat([cur_sequences, torch.reshape(next_aas, (-1, 1))], dim=1)
+        with torch.no_grad():
+            # Encode each unique spectrum only once.
+            flat = spectra.reshape(n_spectra, -1)
+            unique_spectra, inverse = torch.unique(
+                flat.cpu(), dim=0, return_inverse=True
+            )
+            if unique_spectra.shape[0] < n_spectra:
+                unique_spectra = unique_spectra.reshape(-1, *spectra.shape[1:])
+                memory, mem_mask = self.spectrum_encoder(
+                    unique_spectra.to(device)
+                )
+                inverse = inverse.to(device)
+                memory, mem_mask = memory[inverse], mem_mask[inverse]
+            else:
+                memory, mem_mask = self.spectrum_encoder(spectra)
 
-        preds_seqs = cur_sequences
-        true_seqs = batch[2]
+            cur_sequences, aa_conf = self.decoder.greedy_decode(
+                precursors,
+                memory,
+                mem_mask,
+                max_length=max_length,
+                stop_int=self.tokenizer.stop_int,
+            )
 
-        pred_seqs = self.tokenizer.detokenize(preds_seqs)
-        true_seqs = self.tokenizer.detokenize(true_seqs)
+        cur_sequences = cur_sequences.cpu()
+        aa_conf = aa_conf.cpu()
+        pred_seqs = self.tokenizer.detokenize(cur_sequences)
+        # Move to the CPU first: element-wise iteration over a GPU tensor
+        # forces one device synchronization per token.
+        true_seqs = self.tokenizer.detokenize(batch[2].cpu())
 
-        pep_conf = []
-        trimmed_pred_seqs = []
-        for pred_pep, pep_aa_conf in zip(pred_seqs, aa_conf):
-            trimmed_pep = pred_pep.split('$')[0]
-            trimmed_pred_seqs.append(trimmed_pep)
-            pep_conf.append(torch.sum(torch.log(pep_aa_conf[:len(trimmed_pep) + 1])))
+        # Number of decoded tokens up to and including the stop token.
+        is_stop = cur_sequences == self.tokenizer.stop_int
+        has_stop = is_stop.any(dim=1)
+        n_tokens = torch.where(
+            has_stop,
+            is_stop.float().argmax(dim=1) + 1,
+            torch.full_like(has_stop, cur_sequences.shape[1], dtype=torch.long),
+        )
+        log_conf = torch.log(aa_conf)
+        token_mask = (
+            torch.arange(cur_sequences.shape[1])[None, :] < n_tokens[:, None]
+        )
+        pep_conf = (log_conf * token_mask).sum(dim=1)
 
-        return trimmed_pred_seqs, true_seqs, pep_conf, aa_conf, rts, precursors
+        trimmed_pred_seqs = [pep.split("$")[0] for pep in pred_seqs]
+        return trimmed_pred_seqs, true_seqs, list(pep_conf), aa_conf, rts, precursors
 
     def configure_optimizers(self):
         """
