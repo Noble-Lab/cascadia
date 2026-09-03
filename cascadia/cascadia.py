@@ -3,7 +3,7 @@ from .depthcharge.data.preprocessing import scale_to_unit_norm, scale_intensity
 from .depthcharge.tokenizers import PeptideTokenizer
 import torch
 import numpy as np
-import pytorch_lightning as pl
+import lightning.pytorch as pl
 import os
 import sys
 import argparse

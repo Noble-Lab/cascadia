@@ -21,7 +21,17 @@ Finally, you can install Cascadia and all of its dependencies with:
 ```sh
 pip install cascadia
 ```
-The installation should take no longer than a couple of minutes.
+The installation should take no longer than a couple of minutes. Cascadia supports Python 3.10 and newer, PyTorch 2.2 and newer, and Lightning 2.x.
+
+### Running on Google Colab
+
+Google Colab provides a free GPU, which is a convenient way to try Cascadia. In a notebook with a GPU runtime, install Cascadia and download the demo data and model checkpoints, then run the demo:
+
+```sh
+pip install cascadia gdown
+gdown --folder https://drive.google.com/drive/folders/1UTrZIrCdUqYqscbqga_KdX8kc8ZjMMfr
+cascadia sequence Cascadia/demo.mzML Cascadia/cascadia.ckpt --out demo_results
+```
 
 ### Run de novo sequencing on new data with a trained model 
 

@@ -3,7 +3,7 @@ from .depthcharge.transformers import SpectrumTransformerEncoder, PeptideTransfo
 from typing import Any, Dict, Iterable, List, Tuple
 import torch
 import numpy as np
-import pytorch_lightning as pl
+import lightning.pytorch as pl
 
 class AugmentedPeakEncoder(torch.nn.Module):
     """Encode an augmented m/z, intensity,
