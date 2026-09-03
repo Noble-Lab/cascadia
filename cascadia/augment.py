@@ -133,27 +133,32 @@ def write_asf(outfile, prec_to_spec, scan_width, max_pep_length, max_charge):
         ms1_rts = ms1_rts[sorted_ms1_rt_idxs]
         ms1_scans = ms1_scans[sorted_ms1_rt_idxs]
         
+        # The peak list is identical for every candidate charge state, so
+        # format it once and reuse it.
+        peak_lines = []
+        for scan, cur_rt in zip(scans,rts):
+            for mz, intensity in scan:
+                peak_lines.append(f"{mz}\t{intensity}\t{cur_rt}\t2\n")
+
+        for scan, cur_rt in zip(ms1_scans, ms1_rts):
+            for mz, intensity in scan:
+                if np.abs(mz - prec) < window_width + 1:
+                    peak_lines.append(f"{mz}\t{intensity}\t{cur_rt}\t1\n")
+        peak_block = ''.join(peak_lines)
+
         for charge in range(1,max_charge+1):
             count += 1
-
-            out.write("BEGIN IONS\n")
-            out.write(f"TITLE={str(count)}\n")
-            out.write(f"PEPMASS={prec}\n")
-            out.write(f"CHARGE={charge}\n")
-            out.write(f"SCAN={count}\n")
-            out.write(f"RT={rt}\n")
-            out.write(f"SEQ={'K'*max_pep_length}\n")
-            
-            for scan, cur_rt in zip(scans,rts):
-                for mz, intensity in scan:
-                    out.write(f"{mz}\t{intensity}\t{cur_rt}\t2\n")
-            
-            for scan, cur_rt in zip(ms1_scans, ms1_rts):
-                for mz, intensity in scan:
-                    if np.abs(mz - prec) < window_width + 1:
-                        out.write(f"{mz}\t{intensity}\t{cur_rt}\t1\n")
-
-            out.write("END IONS\n")   
+            out.write(
+                "BEGIN IONS\n"
+                f"TITLE={str(count)}\n"
+                f"PEPMASS={prec}\n"
+                f"CHARGE={charge}\n"
+                f"SCAN={count}\n"
+                f"RT={rt}\n"
+                f"SEQ={'K'*max_pep_length}\n"
+                + peak_block +
+                "END IONS\n"
+            )
     out.close()
 
 def augment_spectra(mzml_file, temp_path, top_n = 150, scan_width = 1, max_pep_length = 30, max_charge = 3):

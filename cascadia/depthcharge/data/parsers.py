@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from os import PathLike
@@ -390,6 +391,87 @@ class AsfParser(BaseParser):
     def open(self) -> Iterable[dict]:
         pass
     
+    @staticmethod
+    def _is_peak_line(fields: list[str]) -> bool:
+        """Whether a whitespace-split line is a 4-column peak row."""
+        return len(fields) == 4 and "." in fields[0] and "." in fields[1]
+
+    def _parse_block(self, lines: list[str]) -> None:
+        """Parse the lines between BEGIN IONS and END IONS."""
+        precursor_mz = None
+        precursor_charge = 0
+        scan_id = 0
+        label = None
+        rt = None
+
+        # Header lines come first; everything after the first peak row is
+        # parsed as a block of numbers in one go.
+        first_peak = len(lines)
+        for idx, line in enumerate(lines):
+            fields = line.split()
+            if not fields:
+                continue
+
+            if self._is_peak_line(fields):
+                first_peak = idx
+                break
+
+            key = fields[0]
+            if key.startswith("PEPMASS"):
+                precursor_mz = float(key.split("=")[1])
+            elif key.startswith("CHARGE"):
+                precursor_charge = float(
+                    re.match(r"\d+", key.split("=")[1]).group()
+                )
+            elif key.startswith("SCAN"):
+                scan_id = float(key.split("=")[1])
+            elif key.startswith("SEQ"):
+                label = key.split("=")[1]
+            elif key.startswith("RT="):
+                rt = float(key.split("=")[1])
+
+        peaks = np.array("".join(lines[first_peak:]).split(), dtype=np.float64)
+        if peaks.size % 4:
+            # Something other than 4-column peak rows; fall back to the
+            # conservative row-by-row filter.
+            rows = [
+                fields
+                for fields in (line.split() for line in lines[first_peak:])
+                if self._is_peak_line(fields)
+            ]
+            peaks = np.array(rows, dtype=np.float64).reshape(-1, 4)
+        else:
+            peaks = peaks.reshape(-1, 4)
+
+        spectrum = MassSpectrum(
+            filename=str(self.path),
+            scan_id=scan_id,
+            mz=np.ascontiguousarray(peaks[:, 0]),
+            intensity=np.ascontiguousarray(peaks[:, 1]),
+            rt=np.ascontiguousarray(peaks[:, 2]),
+            level=np.ascontiguousarray(peaks[:, 3]),
+            precursor_mz=precursor_mz,
+            precursor_charge=precursor_charge,
+            label=label,
+            fragment_label=np.zeros(peaks.shape[0], dtype=np.int64),
+        )
+
+        if self.preprocessing_fn is not None:
+            for processor in self.preprocessing_fn:
+                spectrum = processor(spectrum)
+
+        self.global_rts.append(rt)
+        self.mz_arrays.append(spectrum.mz)
+        self.intensity_arrays.append(spectrum.intensity)
+        self.rt_arrays.append(spectrum.rt)
+        self.level_arrays.append(spectrum.level)
+        self.fragment_arrays.append(spectrum.fragment_label)
+        self.precursor_mz.append(spectrum.precursor_mz)
+        self.precursor_charge.append(spectrum.precursor_charge)
+        self.scan_id.append(_parse_scan_id(spectrum.scan_id))
+        if self.annotations is not None:
+            self.annotations.append(spectrum.label)
+
     def read(self) -> BaseParser:
         """Read the ms data file.
 
@@ -397,87 +479,17 @@ class AsfParser(BaseParser):
         -------
         Self
         """
-        n_skipped = 0
+        block = None
         with open(self.path) as asf:
             for line in tqdm(asf, desc=str(self.path), unit="lines"):
-                line = line.split()
-                if line[0] == 'BEGIN':
-                    mzs = []
-                    intensities = []
-                    rts = []
-                    levels = []
-                    precursor_mz = None
-                    precursor_charge = 0
-                    scan_id = 0
-                    label = None
-                    rt = None
-                elif line[0][:7] == 'PEPMASS':
-                    precursor_mz = float(line[0].split('=')[1])
-                elif line[0][:6] == 'CHARGE':
-                    precursor_charge = float(line[0][7])
-                elif line[0][:4] == 'SCAN':
-                    scan_id = float(line[0].split('=')[1])
-                elif line[0][:3] == 'SEQ':
-                    label = line[0].split('=')[1]
-                elif line[0][:3] == 'RT=':
-                    rt = float(line[0].split('=')[1])
-                elif len(line) == 4 and '.' in line[0] and '.' in line[1]:
-                    mzs.append(float(line[0]))
-                    intensities.append(float(line[1]))
-                    rts.append(float(line[2]))
-                    levels.append(float(line[3]))
-                elif line[0] == 'END':
-
-                    seq = ''.join(filter(str.isalpha, label))
-                    fragments = []
-                    fragment_labels = []
-                    #for i in range(1, len(seq)):
-                        # fragments.append(mass.fast_mass(seq[:i], ion_type='b', charge=1) + 57.021 * seq.count('C'))
-                        # fragments.append(mass.fast_mass(seq[i:], ion_type='y', charge=1) + 57.021 * seq.count('C'))
-                        # fragments.append(mass.fast_mass(seq[:i], ion_type='b', charge=2) + 57.021/2 * seq.count('C'))
-                        # fragments.append(mass.fast_mass(seq[i:], ion_type='y', charge=2) + 57.021/2 * seq.count('C'))
-
-                    for peak in mzs:
-                        peak_label = 0
-                    #     for frag in fragments:
-                    #         if np.abs(peak - frag) < (20 * frag / 1e6):
-                    #             peak_label = 1
-                    #             break
-                        fragment_labels.append(peak_label)
-
-                    spectrum = MassSpectrum(
-                        filename=str(self.path),
-                        scan_id=scan_id,
-                        mz=mzs,
-                        intensity=intensities,
-                        rt=np.array(rts),
-                        level=np.array(levels),
-                        precursor_mz=precursor_mz,
-                        precursor_charge=precursor_charge,
-                        label=label,
-                        fragment_label=np.array(fragment_labels)
-                    )
-                    
-                    if self.preprocessing_fn is not None:
-                        for processor in self.preprocessing_fn:
-                            spectrum = processor(spectrum)
-
-                    self.global_rts.append(rt)
-                    self.mz_arrays.append(spectrum.mz)
-                    self.intensity_arrays.append(spectrum.intensity)
-                    self.rt_arrays.append(spectrum.rt)
-                    self.level_arrays.append(spectrum.level)
-                    self.fragment_arrays.append(spectrum.fragment_label)
-                    self.precursor_mz.append(spectrum.precursor_mz)
-                    self.precursor_charge.append(spectrum.precursor_charge)
-                    self.scan_id.append(_parse_scan_id(spectrum.scan_id))
-                    if self.annotations is not None:
-                        self.annotations.append(spectrum.label)
-
-        if n_skipped:
-            LOGGER.warning(
-                "Skipped %d spectra with invalid precursor info", n_skipped
-            )
+                if line.startswith("BEGIN IONS"):
+                    block = []
+                elif line.startswith("END IONS"):
+                    if block is not None:
+                        self._parse_block(block)
+                    block = None
+                elif block is not None:
+                    block.append(line)
 
         self.precursor_mz = np.array(self.precursor_mz, dtype=np.float64)
         self.precursor_charge = np.array(
