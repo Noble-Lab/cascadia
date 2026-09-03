@@ -154,17 +154,20 @@ class Peptide:
 
         seq = [None] * len(pep)
         mods = [None] * (len(pep) + 2)
-        mods[0] = meta["n_term"]
-        mods[-1] = meta["c_term"]
+        # pyteomics >= 5 returns an empty list (rather than None) for absent
+        # terminal modifications; normalize so they are not tokenized as a
+        # spurious "[+0.000000]-" modification.
+        mods[0] = meta["n_term"] or None
+        mods[-1] = meta["c_term"] or None
         for idx, (res, var_mods) in enumerate(pep):
             seq[idx] = res
             if res in static_mods:
-                if var_mods is None:
+                if not var_mods:
                     var_mods = []
 
                 var_mods.insert(0, static_mods[res])
 
-            mods[idx + 1] = var_mods
+            mods[idx + 1] = var_mods or None
 
         return cls("".join(seq), mods, charge)
 
