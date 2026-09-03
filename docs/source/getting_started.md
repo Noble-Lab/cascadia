@@ -1,6 +1,6 @@
 # Getting Started
 
-Cascadia is currently only compatible with Linux, but we are actively working on support for Windows and macOS. 
+Cascadia runs on Linux and macOS. On Linux, an NVIDIA GPU is used automatically when available; on Apple silicon Macs, the built-in GPU is used through PyTorch's MPS backend.
 
 ### Installation 
 
@@ -26,10 +26,10 @@ The installation should take no longer than a couple of minutes.
 ### Run de novo sequencing on new data with a trained model 
 
 ```{note}
-We recommend using linux and a dedicated GPU to achieve optimal runtime performance.
+We recommend a dedicated GPU (NVIDIA on Linux, or an Apple silicon Mac) to achieve optimal runtime performance. Inference on the CPU works but is considerably slower.
 ```
 
-Most users will want to use a pretrained Cascadia model to perform de novo sequencing on a new dataset. Cascadia takes input MS data in the [mzML](file_formats.md) format. A small demo dataset, along with the pretrained model checkpoints from the paper, are available [here](https://drive.google.com/drive/folders/1UTrZIrCdUqYqscbqga_KdX8kc8ZjMMfr?usp=sharing). The following example on the provided demo dataset should take approximately 1 minute to run on a GPU:
+Most users will want to use a pretrained Cascadia model to perform de novo sequencing on a new dataset. Cascadia takes input MS data in the [mzML](file_formats.md) format. A small demo dataset, along with the pretrained model checkpoints from the paper, are available [here](https://drive.google.com/drive/folders/1UTrZIrCdUqYqscbqga_KdX8kc8ZjMMfr?usp=sharing). The following example on the provided demo dataset takes well under a minute on a GPU (including on an Apple silicon Mac) and a few minutes on the CPU:
 
 ```sh
     cascadia sequence \
