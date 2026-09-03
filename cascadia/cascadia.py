@@ -48,12 +48,13 @@ def select_accelerator(requested='auto'):
 def dataloader_workers(n_workers):
   """Number of DataLoader worker processes to use.
 
-  macOS starts worker processes with ``spawn``, which requires pickling the
-  dataset; the tokenizer's numba typed dictionaries are not picklable, so
-  spectra are loaded in the main process there. Reading batches from the
-  HDF5 index is cheap compared to inference, so this costs little.
+  macOS and Windows start worker processes with ``spawn``, which requires
+  pickling the dataset; the tokenizer's numba typed dictionaries are not
+  picklable, so spectra are loaded in the main process there. Linux forks
+  the workers instead. Reading batches from the HDF5 index is cheap compared
+  to inference, so this costs little.
   """
-  return 0 if sys.platform == 'darwin' else n_workers
+  return n_workers if sys.platform.startswith('linux') else 0
 
 
 def load_tokenizer(mods):
