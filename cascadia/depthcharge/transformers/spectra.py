@@ -57,9 +57,13 @@ class SpectrumTransformerEncoder(torch.nn.Module):
             dropout=dropout,
         )
 
+        # The nested-tensor "sparsity fast path" relies on an operator that
+        # is not implemented for Apple MPS, and spectra in a batch have
+        # similar lengths anyway, so disable it.
         self.transformer_encoder = torch.nn.TransformerEncoder(
             layer,
             num_layers=n_layers,
+            enable_nested_tensor=False,
         )
 
     def forward(
