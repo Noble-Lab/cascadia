@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+cascadia_*/
+checkpoint_*/
+logs/
+*.egg-info/
+build/
+dist/
