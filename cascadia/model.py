@@ -282,8 +282,8 @@ class AugmentedSpec2Pep(pl.LightningModule):
         trimmed_pred_seqs = []
         for pred_pep, pep_aa_conf in zip(pred_seqs, aa_conf):
             trimmed_pep = pred_pep.split('$')[0]
-            trimmed_pred_seqs.append(trimmed_pep)
-            pep_conf.append(torch.sum(torch.log(pep_aa_conf[:len(trimmed_pep) + 1])))
+            n_tokens = len(self.tokenizer.split(trimmed_pep)) if trimmed_pep else 0
+            pep_conf.append(torch.sum(torch.log(pep_aa_conf[:n_tokens + 1])))
 
         return trimmed_pred_seqs, true_seqs, pep_conf, aa_conf, rts, precursors
 
