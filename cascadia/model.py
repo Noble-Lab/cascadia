@@ -280,10 +280,28 @@ class AugmentedSpec2Pep(pl.LightningModule):
 
         pep_conf = []
         trimmed_pred_seqs = []
-        for pred_pep, pep_aa_conf in zip(pred_seqs, aa_conf):
+
+        for pred_pep, pep_aa_conf, pred_tokens in zip(
+            pred_seqs, aa_conf, preds_seqs
+        ):
             trimmed_pep = pred_pep.split('$')[0]
-            n_tokens = len(self.tokenizer.split(trimmed_pep)) if trimmed_pep else 0
-            pep_conf.append(torch.sum(torch.log(pep_aa_conf[:n_tokens + 1])))
+
+            # Determine the number of generated peptide tokens
+            # directly from token IDs, excluding EOS and padding.
+            eos_idx = (pred_tokens == self.tokenizer.stop_token).nonzero(
+                as_tuple=True
+            )[0]
+
+            if len(eos_idx) > 0:
+                n_tokens = eos_idx[0].item()
+            else:
+                n_tokens = len(pred_tokens)
+
+            trimmed_pred_seqs.append(trimmed_pep)
+
+            pep_conf.append(
+                torch.sum(torch.log(pep_aa_conf[:n_tokens + 1]))
+            )
 
         return trimmed_pred_seqs, true_seqs, pep_conf, aa_conf, rts, precursors
 
